@@ -651,17 +651,17 @@ bool USDSceneBuilder::BuildStageFromMaxNodes(
             || buildOptions.GetContentSource()
                 == USDSceneBuilderOptions::ContentSource::MaterialList;
 
-        const std::string primName
-            = pxr::TfMakeValidIdentifier(MaxUsd::MaxStringToUsdString(nodeToConvert->GetName()));
-        const std::string uniquePrimName = itemToExport.nameGenerator->GetName(primName);
-        if (primName != uniquePrimName) {
-            MaxUsd::Log::Warn(
-                L"Found node name conflict, exporting node {0} as {1} instead.",
-                nodeToConvert->GetName(),
-                MaxUsd::UsdStringToMaxString(uniquePrimName).data());
-        }
-
         if (!excludeNode) {
+            const std::string primName = pxr::TfMakeValidIdentifier(
+                MaxUsd::MaxStringToUsdString(nodeToConvert->GetName()));
+            const std::string uniquePrimName = itemToExport.nameGenerator->GetName(primName);
+            if (primName != uniquePrimName) {
+                MaxUsd::Log::Warn(
+                    L"Found node name conflict, exporting node {0} as {1} instead.",
+                    nodeToConvert->GetName(),
+                    MaxUsd::UsdStringToMaxString(uniquePrimName).data());
+            }
+
             // Preview the export of the node using the "preview" mode.
             // Just figuring out what prims would get created.
             TranslationContext translationContext {
@@ -1573,7 +1573,7 @@ MaxUsd::PrimDefVectorPtr USDSceneBuilder::WriteNodePrims(
     // guides, to avoid them being rendered unless explicitly requested. Geometry set as
     // non-renderable will also be set as guides.
     bool isGuideObject
-        = MaxUsd::IsBoneObject(context.node->EvalWorldState(context.timeConfig.GetStartTime()).obj)
+        = MaxUsd::IsBoneObject(context.node->GetObjectRef()->FindBaseObject())
         || context.node->Renderable() == 0;
 
     if (objectXformRequiredFromConfig || objectXFormRequiredFromInstancing || isGuideObject) {
