@@ -762,18 +762,23 @@ struct export_options_test
 
     function test_export_object_color_as_display_color_option = (
         -- Editable Mesh / Editable Poly, with / without a VertexPaint modifier, with no vertex color
-        -- channel or with a channel where all the colors are white. The object color is red, so it
-        -- can be told from the vertex color.
-        function createBox boxName isPoly withVertexPaint isWhite = (
+        -- channel or with a channel where all the colors are green, plus a mesh with one blue vertex
+        -- and the other vertices green. The object color is red, so it can be told from the vertex
+        -- colors. The painted colors are not white: white is the default vertex color, so a painted
+        -- color exported as white would be the default color picked up instead of the painted one.
+        -- "#none": no channel, "#green": all the vertex colors are green, "#blue": one blue vertex.
+        function createBox boxName isPoly withVertexPaint colors = (
             local b = Box name:boxName wireColor:(Color 255 0 0)
             if isPoly then convertToPoly b else convertToMesh b
-            if isWhite do (
+            if colors != #none do (
                 local ops = if isPoly then polyop else meshop
                 ops.setMapSupport b 0 true
                 ops.defaultMapFaces b 0
-                ops.setVertColor b 0 #{1..b.numverts} (Color 255 255 255)
+                ops.setVertColor b 0 #{1..b.numverts} (Color 0 255 0)
+                if colors == #blue do ops.setVertColor b 0 #{1} (Color 0 0 255)
             )
-            -- A VertexPaint modifier without any paint stroke creates the channel, all white.
+            -- A VertexPaint modifier without any paint stroke keeps the colors of the channel, or
+            -- creates the channel, all white.
             if withVertexPaint do addModifier b (VertexPaint())
             b
         )
@@ -787,22 +792,45 @@ struct export_options_test
         function assertConstantColor primvar expected boxName = (
             assert_true ((primvar.GetAttr()).IsAuthored()) message:("The displayColor of " + boxName + " should be authored.")
             assert_equal "constant" (primvar.GetInterpolation()) message:("The displayColor of " + boxName + " should be constant.")
-            local value = (primvar.Get())[0]
+            local value = (primvar.Get())[1]
             for i = 1 to 3 do (
                 assert_float_equal expected[i] value[i] message:("Unexpected displayColor on " + boxName + ".")
             )
         )
 
-        local cases = #()
-        for isPoly in #(false, true) do (
-            for withVertexPaint in #(false, true) do (
-                for isWhite in #(false, true) do (
-                    local boxName = (if isPoly then "poly" else "mesh") + (if withVertexPaint then "_vertexPaint" else "") + (if isWhite then "_white" else "_none")
-                    createBox boxName isPoly withVertexPaint isWhite
-                    -- The mesh has no vertex color if it has no channel and no VertexPaint modifier.
-                    append cases #(boxName, (not isWhite and not withVertexPaint))
+        -- The vertex colors of a mesh with one blue vertex are exported per vertex, with any option.
+        function assertBlueVertex primvar boxName = (
+            assert_true ((primvar.GetAttr()).IsAuthored()) message:("The displayColor of " + boxName + " should be authored.")
+            assert_equal "vertex" (primvar.GetInterpolation()) message:("The displayColor of " + boxName + " should be per vertex.")
+            local values = primvar.Get()
+            local expected = #([0, 0, 1], [0, 1, 0])
+            for v = 1 to 2 do (
+                local value = values[v]
+                for i = 1 to 3 do (
+                    assert_float_equal expected[v][i] value[i] message:("Unexpected displayColor on " + boxName + ".")
                 )
             )
+        )
+
+        -- Each case is #(boxName, expected): "undefined" for a mesh without vertex color, the
+        -- constant vertex color, or #blue for the mesh with one blue vertex.
+        local cases = #()
+        for isPoly in #(false, true) do (
+            local prefix = if isPoly then "poly" else "mesh"
+            for withVertexPaint in #(false, true) do (
+                for colors in #(#none, #green) do (
+                    local boxName = prefix + (if withVertexPaint then "_vertexPaint_" else "_") + (colors as string)
+                    createBox boxName isPoly withVertexPaint colors
+                    local expected = case of (
+                        (colors == #green): [0, 1, 0]
+                        withVertexPaint: [1, 1, 1]
+                        default: undefined
+                    )
+                    append cases #(boxName, expected)
+                )
+            )
+            createBox (prefix + "_blue") isPoly false #blue
+            append cases #(prefix + "_blue", #blue)
         )
 
         local exportOptions = USDExporter.CreateOptions()
@@ -817,12 +845,16 @@ struct export_options_test
 
         local stage = pyUsd.Stage.Open exportPath
         for c in cases do (
-            local expected = if c[2] then [1, 0, 0] else [1, 1, 1]
-            assertConstantColor (getDisplayColor stage c[1]) expected c[1]
+            local primvar = getDisplayColor stage c[1]
+            case c[2] of (
+                undefined: assertConstantColor primvar [1, 0, 0] c[1]
+                #blue: assertBlueVertex primvar c[1]
+                default: assertConstantColor primvar c[2] c[1]
+            )
         )
 
-        -- With the option off, a mesh without vertex color exports no displayColor. A mesh with
-        -- a uniform vertex color still exports it as a constant displayColor.
+        -- With the option off, a mesh without vertex color exports no displayColor. The vertex
+        -- colors of the other meshes do not change.
         exportPath = output_prefix + "export_object_color_as_display_color_off.usda"
         exportOptions.ExportObjectColorAsDisplayColor = false
         assert_false exportOptions.ExportObjectColorAsDisplayColor message:"ExportObjectColorAsDisplayColor property could not be set to false."
@@ -830,10 +862,11 @@ struct export_options_test
 
         stage = pyUsd.Stage.Open exportPath
         for c in cases do (
-            if c[2] then (
-                assert_false (((getDisplayColor stage c[1]).GetAttr()).IsAuthored()) message:("The displayColor of " + c[1] + " should not be authored.")
-            ) else (
-                assertConstantColor (getDisplayColor stage c[1]) [1, 1, 1] c[1]
+            local primvar = getDisplayColor stage c[1]
+            case c[2] of (
+                undefined: assert_false ((primvar.GetAttr()).IsAuthored()) message:("The displayColor of " + c[1] + " should not be authored.")
+                #blue: assertBlueVertex primvar c[1]
+                default: assertConstantColor primvar c[2] c[1]
             )
         )
     ),
