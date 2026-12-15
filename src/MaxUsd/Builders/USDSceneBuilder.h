@@ -241,6 +241,17 @@ protected:
     bool HasExportableDescendants(INode* node, const pxr::MaxUsdWriteJobContext& jobCtx);
 
     /**
+     * \brief Checks if a node passes the "Hidden Objects" visibility filter. A node passes when
+     * it is visible, or when hidden objects are exported. Bones also pass when hidden: bones
+     * referenced by a skin modifier always pass (GitHub issue #39), and any bone object passes
+     * when the "Include All Bones" option is on.
+     * \param node The node to check.
+     * \param buildOptions The export options.
+     * \return True if the node passes the visibility filter, false otherwise.
+     */
+    bool PassesVisibilityFilter(INode* node, const USDSceneBuilderOptions& buildOptions);
+
+    /**
      * \brief Writes all the prims required to translate a Max node to USD. If the node's object has an offset,
      * we will need an extra xform prim, so that the object's offset is not propagated to children
      * nodes.  If the object can be exported as an instanceable prim, the function will create the

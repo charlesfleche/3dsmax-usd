@@ -812,6 +812,54 @@ struct export_skin_test
         )
     ),
 
+    -- With IncludeAllBones on, hidden bones that no skin modifier references must be exported even
+    -- when the "Hidden Objects" export option is off. Other hidden objects must stay excluded.
+    function export_skeleton_include_all_bones_hidden =
+    (
+        resetMaxFileAndSetupUnits()
+
+        newBones = createBonesArray 3
+
+        -- Apply a modifier to one of the hidden bones, to make sure that the base object is used
+        -- to recognize it as a bone (see GH issue #45).
+        addModifier newBones[3] (Twist angle:15)
+
+        newBones[1].isHidden = true
+        newBones[3].isHidden = true
+
+        -- A hidden object that is not a bone must not be exported.
+        local hiddenBox = box name:"HiddenBox" pos:[100,0,0]
+        hiddenBox.isHidden = true
+
+        local exportPath = output_prefix + "export_skeleton_include_all_bones_hidden.usda"
+        local exportOptions = createDefaultOptions()
+        exportOptions.SimplifyBonePaths = false
+        exportOptions.IncludeAllBones = true
+        exportOptions.HiddenObjects = false
+        USDExporter.ExportFile exportPath exportOptions:exportOptions
+
+        local stage = pyUsd.Stage.Open(exportPath)
+        local skelRootPath = "/root"
+        local skelPrim = stage.GetPrimAtPath(skelRootPath + "/Bones")
+        local animPrim = stage.GetPrimAtPath(skelRootPath + "/Bones/Animations")
+
+        assert_true (pyUsd.Prim.IsValid skelPrim) Message: "Skeleton prim should have been created for the hidden bones"
+        assert_true (pyUsd.Prim.IsValid animPrim) Message: "SkelAnimation prim should have been created for the hidden bones"
+
+        local expectedJointsNames = #("/root/Bones/Bone001", "/root/Bones/Bone001/Bone002", "/root/Bones/Bone001/Bone002/Bone003")
+        local skelPrimJointsAttribute = (skelPrim.GetAttribute("joints")).Get()
+        local animPrimJointsAttribute = (animPrim.GetAttribute("joints")).Get()
+        assert_equal 3 skelPrimJointsAttribute.count message:"Hidden bones should be exported when IncludeAllBones is enabled"
+        assert_equal skelPrimJointsAttribute.count animPrimJointsAttribute.count message:"Animation and Skeleton don't have the same amount of joints exported"
+        for i = 1 to skelPrimJointsAttribute.count do (
+            assert_equal expectedJointsNames[i] skelPrimJointsAttribute[i]
+            assert_equal skelPrimJointsAttribute[i] animPrimJointsAttribute[i] message:("Animation and Skeleton don't match " + skelPrimJointsAttribute[i] + ";" + animPrimJointsAttribute[i])
+        )
+
+        local boxPrim = stage.GetPrimAtPath(skelRootPath + "/HiddenBox")
+        assert_false (pyUsd.Prim.IsValid boxPrim) Message: "A hidden object that is not a bone should not be exported when Hidden Objects is off"
+    ),
+
     function export_skeleton_no_preserve_meshes =
     (
         resetMaxFileAndSetupUnits()
@@ -1094,6 +1142,7 @@ struct export_skin_test
         export_skeleton_bone_weights_test,
         export_skeleton_include_all_bones,
         export_skeleton_include_all_bones_with_modifier,
+        export_skeleton_include_all_bones_hidden,
         export_skeleton_no_preserve_meshes,
         bone_instancing_ignored_test,
         export_skin_with_turbosmooth,
