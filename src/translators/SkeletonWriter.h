@@ -68,4 +68,18 @@ private:
     bool            isMorpherNode = false;
 };
 
+// Exports a Point or Dummy helper nested inside a skeleton as a joint of that skeleton, when the
+// "Include All Bones" option is on. It is registered just before the helper writer, so that it
+// only takes precedence over it: other objects nested inside a skeleton (meshes, cameras, lights)
+// keep their own writer.
+class MaxUsdSkeletonHelperWriter : public MaxUsdSkeletonWriter
+{
+public:
+    static ContextSupport CanExport(INode* node, const MaxUsd::USDSceneBuilderOptions& exportArgs);
+
+    using MaxUsdSkeletonWriter::MaxUsdSkeletonWriter;
+
+    WStr GetWriterName() override { return L"Skeleton helper writer"; }
+};
+
 PXR_NAMESPACE_CLOSE_SCOPE

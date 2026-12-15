@@ -125,6 +125,7 @@ struct export_biped_nested_bone_test
         opts.Meshes = true
         opts.Skin = true
         opts.Morpher = true
+        opts.Cameras = true
         opts.IncludeAllBones = true
         opts.PreserveBoneMeshes = false
         opts.TimeMode = #current
@@ -153,6 +154,16 @@ struct export_biped_nested_bone_test
 
         -- 3) Boundary control: a helper at the scene root, outside any skeleton.
         local standalonePoint = point name:"StandaloneHelperPoint" size:10 pos:[100,0,20]
+
+        -- Objects that are not helpers, parented under the biped (for example a prop attached to
+        -- a character). They must keep their own writer and not become joints.
+        local nestedMesh = box name:"NestedMeshBox" width:5 length:5 height:5
+        nestedMesh.transform = (transMatrix [0,0,40])
+        nestedMesh.parent = pelvis
+
+        local nestedCamera = freecamera name:"NestedCamera"
+        nestedCamera.transform = (transMatrix [0,0,50])
+        nestedCamera.parent = pelvis
 
         -- 4) Export.
         local exportPath = output_prefix + "unskinned_helper_under_biped.usda"
@@ -186,6 +197,12 @@ struct export_biped_nested_bone_test
         local usdaText = readFileToString exportPath
         assert_true ((findString usdaText "StandaloneHelperPoint") != undefined) \
             message:"A helper outside any skeleton should still be exported as an ordinary transform."
+
+        -- A mesh or a camera nested under a bone must not be promoted to a joint.
+        assert_false (jointsContain joints "NestedMeshBox") \
+            message:"A mesh nested under a Biped must not be exported as a joint."
+        assert_false (jointsContain joints "NestedCamera") \
+            message:"A camera nested under a Biped must not be exported as a joint."
     ),
 
     --

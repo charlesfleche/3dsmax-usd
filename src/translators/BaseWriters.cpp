@@ -45,5 +45,6 @@ TF_REGISTRY_FUNCTION(MaxUsdPrimWriterRegistry)
     MAXUSD_REGISTER_BASEWRITER(MaxUsdCameraWriter)
     MAXUSD_REGISTER_BASEWRITER(MaxUsdPhotometricLightWriter)
     MAXUSD_REGISTER_BASEWRITER(MaxUsdSunPositionerWriter)
+    MAXUSD_REGISTER_BASEWRITER(MaxUsdSkeletonHelperWriter)
     MAXUSD_REGISTER_BASEWRITER(MaxUsdHelperWriter)
 }

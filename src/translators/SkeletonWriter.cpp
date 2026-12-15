@@ -339,17 +339,19 @@ bool MaxUsdSkeletonWriter::Write(
     return true;
 }
 
+// Checks whether a node's base object is a bone. Looks past any modifiers applied on the node.
+static bool IsBoneNode(INode* node)
+{
+    Object* object = node->GetObjectRef();
+    return object != nullptr && MaxUsd::IsBoneObject(object->FindBaseObject());
+}
+
 // Checks whether a node has an ancestor whose object is a bone.
 static bool HasBoneObjectAncestor(INode* node)
 {
-    if (node == nullptr) {
-        return false;
-    }
-    for (INode* parent = node->GetParentNode();
-         parent != nullptr && !parent->IsRootNode();
+    for (INode* parent = node->GetParentNode(); parent != nullptr && !parent->IsRootNode();
          parent = parent->GetParentNode()) {
-        Object* object = parent->GetObjectRef();
-        if (object != nullptr && MaxUsd::IsBoneObject(object)) {
+        if (IsBoneNode(parent)) {
             return true;
         }
     }
@@ -359,16 +361,9 @@ static bool HasBoneObjectAncestor(INode* node)
 // Checks whether a node has a descendant whose object is a bone.
 static bool HasBoneObjectDescendant(INode* node)
 {
-    if (node == nullptr) {
-        return false;
-    }
     for (int i = 0; i < node->NumberOfChildren(); ++i) {
         INode* child = node->GetChildNode(i);
-        Object* object = child->GetObjectRef();
-        if (object != nullptr && MaxUsd::IsBoneObject(object)) {
-            return true;
-        }
-        if (HasBoneObjectDescendant(child)) {
+        if (IsBoneNode(child) || HasBoneObjectDescendant(child)) {
             return true;
         }
     }
@@ -387,20 +382,6 @@ MaxUsdSkeletonWriter::CanExport(INode* node, const MaxUsd::USDSceneBuilderOption
     // recognized as bones.
     if (exportArgs.GetIncludeAllBones()
         && MaxUsd::IsBoneObject(node->GetObjectRef()->FindBaseObject())) {
-        return ContextSupport::Fallback;
-    }
-
-    // A non-bone helper (e.g. a Point or Dummy) parented inside a skeleton is part of that
-    // skeleton's joint hierarchy and should be exported as a joint when the "include all bones"
-    // option is on. We only rescue such a node when it has no bone of its own further down the
-    // hierarchy: a node that has a bone descendant already contributes to the exported joint paths
-    // as an intermediate path segment, so the surrounding hierarchy is left unchanged. Without
-    // this, a leaf helper nested under a bone - having no bone, no skin and no morpher of its own -
-    // matches no prim writer and is dropped from the export entirely (see GitHub issue #42).
-    // Mesh-bearing helpers are unaffected: their mesh writer reports Supported, which outranks this
-    // Fallback, so they still export as meshes.
-    if (exportArgs.GetIncludeAllBones() && HasBoneObjectAncestor(node)
-        && !HasBoneObjectDescendant(node)) {
         return ContextSupport::Fallback;
     }
 
@@ -484,6 +465,31 @@ bool MaxUsdSkeletonWriter::PostExport(UsdPrim& targetPrim)
     }
 
     return true;
+}
+
+MaxUsdPrimWriter::ContextSupport MaxUsdSkeletonHelperWriter::CanExport(
+    INode*                               node,
+    const MaxUsd::USDSceneBuilderOptions& exportArgs)
+{
+    if (!exportArgs.GetIncludeAllBones()
+        || (!exportArgs.GetTranslateSkin() && !exportArgs.GetTranslateMorpher())) {
+        return ContextSupport::Unsupported;
+    }
+
+    // Only Point and Dummy helpers, the objects that the helper writer exports.
+    const auto object = node->EvalWorldState(exportArgs.GetResolvedTimeConfig().GetStartTime()).obj;
+    if (object->ClassID() != Class_ID { POINTHELP_CLASS_ID, 0 }
+        && !object->CanConvertToType({ DUMMY_CLASS_ID, 0 })) {
+        return ContextSupport::Unsupported;
+    }
+
+    // A helper parented inside a skeleton is part of that skeleton's joint hierarchy (GitHub issue
+    // #42). A helper that has a bone descendant already contributes to the exported joint paths as
+    // an intermediate path segment, so it is left to the helper writer.
+    if (HasBoneObjectAncestor(node) && !HasBoneObjectDescendant(node)) {
+        return ContextSupport::Fallback;
+    }
+    return ContextSupport::Unsupported;
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE
